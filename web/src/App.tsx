@@ -1,6 +1,7 @@
 import { NavLink, Route, Routes } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import { Avatar } from './components/common';
+import Home from './pages/Home';
 
 function Header() {
   const { user } = useAuth();
@@ -41,11 +42,12 @@ export default function App() {
       <Header />
       {ready && (
         <Routes>
+          <Route path="/" element={<Home />} />
           <Route
-            path="/"
+            path="*"
             element={
               <div className="container">
-                <p className="muted">Draftly is coming soon.</p>
+                <p className="muted">Page not found.</p>
               </div>
             }
           />
