@@ -103,5 +103,45 @@ allow --group-id "$APP_SG" --protocol tcp --port 8080 --source-group "$ALB_SG"
 allow --group-id "$APP_SG" --protocol tcp --port 3000 --source-group "$ALB_SG"
 allow --group-id "$DB_SG" --protocol tcp --port 5432 --source-group "$APP_SG"
 
+# ---------------------------------------------------------------- data
+log "ECR repositories (immutable tags, scan on push)"
+for repo in api web; do
+  "$AWS" ecr describe-repositories --repository-names "$P-$repo" >/dev/null 2>&1 ||
+    "$AWS" ecr create-repository --repository-name "$P-$repo" --image-tag-mutability IMMUTABLE \
+      --image-scanning-configuration scanOnPush=true --tags Key=project,Value=$P >/dev/null
+  "$AWS" ecr put-lifecycle-policy --repository-name "$P-$repo" --lifecycle-policy-text \
+    '{"rules":[{"rulePriority":1,"description":"keep last 30 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}' >/dev/null
+done
+save ECR_REGISTRY "$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+log "Secrets Manager (DB password, JWT secret)"
+rand() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
+if ! "$AWS" secretsmanager describe-secret --secret-id $P/db-password >/dev/null 2>&1; then
+  "$AWS" secretsmanager create-secret --name $P/db-password --secret-string "$(rand 32)" --tags Key=project,Value=$P >/dev/null
+fi
+if ! "$AWS" secretsmanager describe-secret --secret-id $P/jwt-secret >/dev/null 2>&1; then
+  "$AWS" secretsmanager create-secret --name $P/jwt-secret --secret-string "$(rand 64)" --tags Key=project,Value=$P >/dev/null
+fi
+
+log "RDS PostgreSQL 16 (private, single-AZ, db.t4g.micro)"
+"$AWS" rds describe-db-subnet-groups --db-subnet-group-name $P-db-subnets >/dev/null 2>&1 ||
+  "$AWS" rds create-db-subnet-group --db-subnet-group-name $P-db-subnets --db-subnet-group-description "Draftly DB subnets" \
+    --subnet-ids "$DB_A" "$DB_B" --tags Key=project,Value=$P >/dev/null
+if ! "$AWS" rds describe-db-instances --db-instance-identifier $P-db >/dev/null 2>&1; then
+  "$AWS" rds create-db-instance --db-instance-identifier $P-db --engine postgres --engine-version 16 \
+    --db-instance-class db.t4g.micro --allocated-storage 20 --storage-type gp3 \
+    --master-username draftly --master-user-password "$(q secretsmanager get-secret-value --secret-id $P/db-password --query SecretString)" \
+    --db-name draftly --db-subnet-group-name $P-db-subnets --vpc-security-group-ids "$DB_SG" \
+    --no-publicly-accessible --backup-retention-period 1 --storage-encrypted --no-multi-az \
+    --tags Key=project,Value=$P >/dev/null
+  echo "RDS creation started (takes ~10 minutes)"
+fi
+
+log "CloudWatch log groups"
+for g in api web; do
+  "$AWS" logs create-log-group --log-group-name /$P/$g --tags project=$P 2>/dev/null || true
+  "$AWS" logs put-retention-policy --log-group-name /$P/$g --retention-in-days 14
+done
+
 log "Done. Outputs in $OUT"
 cat "$OUT"
