@@ -82,3 +82,61 @@ jobs:
         with:
           name: sbom
           path: sbom/
+
+  # ---------------------------------------------------------------- 12
+  canary-deploy:
+    name: 12 · Canary deploy
+    needs: push-and-sign
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.url.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      url: ${{ steps.url.outputs.url }}
+    env:
+      TAG: ${{ needs.push-and-sign.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+      - id: url
+        run: echo "url=http://$(aws elbv2 describe-load-balancers --names draftly-alb --query 'LoadBalancers[0].DNSName' --output text)" >> "$GITHUB_OUTPUT"
+      - id: previous
+        name: Remember the running release (for manual rollback)
+        run: |
+          v=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names draftly-asg \
+                --query 'AutoScalingGroups[0].LaunchTemplate.Version' --output text)
+          tag=$(aws ec2 describe-launch-template-versions --launch-template-name draftly-lt --versions "$v" \
+                --query 'LaunchTemplateVersions[0].VersionDescription' --output text)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Previous release: \`$tag\` (launch template version $v)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Canary instance refresh (50% → bake 5 min → 100%, auto rollback on alarms)
+        run: scripts/deploy.sh "$TAG"
+      - name: Smoke test through the load balancer
+        env:
+          EXPECT_VERSION: ${{ env.TAG }}
+        run: scripts/smoke-test.sh "${{ steps.url.outputs.url }}"
+      - name: Roll back if the release is unhealthy
+        if: failure() && steps.previous.outputs.tag != ''
+        run: scripts/rollback.sh "${{ steps.previous.outputs.tag }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: smoke-test-report
+          path: reports/
+      - name: Release summary
+        if: success()
+        run: |
+          echo "### Released \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Live at ${{ steps.url.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"

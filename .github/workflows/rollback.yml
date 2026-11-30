@@ -1,0 +1,50 @@
+# Manual rollback: pick any earlier image tag (the 7-character commit SHA shown
+# in the CD run summary) and the Auto Scaling group is refreshed back to it.
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Image tag to roll back to (e.g. a1b2c3d)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  DEPLOY_ROLE_ARN: arn:aws:iam::613538400230:role/draftly-deploy
+
+jobs:
+  rollback:
+    name: Roll back to ${{ inputs.image_tag }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Validate tag format
+        env:
+          TAG: ${{ inputs.image_tag }}
+        run: '[[ "$TAG" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "::error::invalid tag"; exit 1; }'
+      - name: Instance refresh back to the tag's launch template version
+        env:
+          TAG: ${{ inputs.image_tag }}
+        run: scripts/rollback.sh "$TAG"
+      - name: Smoke test
+        env:
+          EXPECT_VERSION: ${{ inputs.image_tag }}
+        run: scripts/smoke-test.sh
