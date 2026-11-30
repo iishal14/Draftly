@@ -8,6 +8,7 @@ import { healthRouter } from './routes/health';
 import { usersRouter } from './routes/users';
 import { profilesRouter } from './routes/profiles';
 import { articlesRouter } from './routes/articles';
+import { commentsRouter } from './routes/comments';
 import { tagsRouter } from './routes/tags';
 
 export const logger = pino({ level: config.logLevel, base: { service: 'api', version: config.version } });
@@ -31,7 +32,7 @@ export function createApp() {
   );
 
   const api = express.Router();
-  api.use(healthRouter, usersRouter, profilesRouter, articlesRouter, tagsRouter);
+  api.use(healthRouter, usersRouter, profilesRouter, articlesRouter, commentsRouter, tagsRouter);
   app.use('/api', api);
 
   app.use((_req, _res, next) => next(notFound('route')));
