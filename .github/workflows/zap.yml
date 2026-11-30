@@ -1,0 +1,24 @@
+# Weekly (and on-demand) passive OWASP ZAP baseline scan of the live site.
+# The same scan also runs after every release in cd.yml.
+name: ZAP baseline
+
+on:
+  schedule:
+    - cron: '30 3 * * 1' # Mondays 08:30 Pakistan time
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: http://draftly-alb-2132068603.ap-south-1.elb.amazonaws.com
+          rules_file_name: .zap/rules.tsv
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-baseline-report
