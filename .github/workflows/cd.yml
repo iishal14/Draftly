@@ -140,3 +140,20 @@ jobs:
         run: |
           echo "### Released \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
           echo "Live at ${{ steps.url.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"
+
+  dast:
+    name: 12b · Live security scan (ZAP baseline)
+    needs: canary-deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: ${{ needs.canary-deploy.outputs.url }}
+          rules_file_name: .zap/rules.tsv
+          allow_issue_writing: false
+          fail_action: false # passive report; findings are triaged in SECURITY.md
+          artifact_name: zap-baseline-report
