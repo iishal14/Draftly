@@ -1,0 +1,5 @@
+# DL3018 (pin apk versions): Alpine removes old package versions from its
+# mirrors, so exact pins break rebuilds. We pin the base image tag instead
+# and Trivy scans the result. Recorded in SECURITY.md.
+ignored:
+  - DL3018
