@@ -1,0 +1,26 @@
+{
+  "description": "Draftly: lose Availability Zone b. Stop every app instance in ap-south-1b for 10 minutes. Hypothesis: the site stays up on AZ a and the ASG replaces capacity. Stops early if HighErrorRate fires.",
+  "targets": {
+    "app-instances-az-b": {
+      "resourceType": "aws:ec2:instance",
+      "resourceTags": { "project": "draftly" },
+      "filters": [
+        { "path": "Placement.AvailabilityZone", "values": ["ap-south-1b"] },
+        { "path": "State.Name", "values": ["running"] }
+      ],
+      "selectionMode": "ALL"
+    }
+  },
+  "actions": {
+    "stop-az-b": {
+      "actionId": "aws:ec2:stop-instances",
+      "parameters": { "startInstancesAfterDuration": "PT10M" },
+      "targets": { "Instances": "app-instances-az-b" }
+    }
+  },
+  "stopConditions": [
+    { "source": "aws:cloudwatch:alarm", "value": "arn:aws:cloudwatch:ap-south-1:613538400230:alarm:draftly-HighErrorRate" }
+  ],
+  "roleArn": "arn:aws:iam::613538400230:role/draftly-fis",
+  "tags": { "project": "draftly", "Name": "draftly-lose-az-b" }
+}
