@@ -143,5 +143,72 @@ for g in api web; do
   "$AWS" logs put-retention-policy --log-group-name /$P/$g --retention-in-days 14
 done
 
+# ---------------------------------------------------------------- IAM
+log "IAM: instance role"
+trust_ec2='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+if ! "$AWS" iam get-role --role-name $P-ec2 >/dev/null 2>&1; then
+  "$AWS" iam create-role --role-name $P-ec2 --assume-role-policy-document "$trust_ec2" --tags Key=project,Value=$P >/dev/null
+  for pol in AmazonSSMManagedInstanceCore CloudWatchAgentServerPolicy AmazonEC2ContainerRegistryReadOnly; do
+    "$AWS" iam attach-role-policy --role-name $P-ec2 --policy-arn "arn:aws:iam::aws:policy/$pol"
+  done
+  "$AWS" iam create-instance-profile --instance-profile-name $P-ec2 >/dev/null
+  "$AWS" iam add-role-to-instance-profile --instance-profile-name $P-ec2 --role-name $P-ec2
+fi
+"$AWS" iam put-role-policy --role-name $P-ec2 --policy-name read-secrets-and-logs --policy-document "$(
+  cat <<EOF
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":"arn:aws:secretsmanager:$AWS_REGION:$ACCOUNT_ID:secret:$P/*"},
+ {"Effect":"Allow","Action":["logs:CreateLogStream","logs:PutLogEvents","logs:DescribeLogStreams"],"Resource":"arn:aws:logs:$AWS_REGION:$ACCOUNT_ID:log-group:/$P/*"},
+ {"Effect":"Allow","Action":"rds:DescribeDBInstances","Resource":"*"}
+]}
+EOF
+)"
+
+log "IAM: GitHub OIDC provider and CI / deploy roles"
+OIDC_ARN="arn:aws:iam::$ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
+"$AWS" iam get-open-id-connect-provider --open-id-connect-provider-arn "$OIDC_ARN" >/dev/null 2>&1 ||
+  "$AWS" iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com \
+    --client-id-list sts.amazonaws.com --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1 1c58a3a8518e8759bf075b76b750d4f2df264fcd >/dev/null
+trust_gh() { # only workflows running on main of our repo may assume these roles
+  cat <<EOF
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"$OIDC_ARN"},
+ "Action":"sts:AssumeRoleWithWebIdentity",
+ "Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
+   "token.actions.githubusercontent.com:sub":"repo:$GITHUB_REPO:ref:refs/heads/main"}}}]}
+EOF
+}
+for role in ci deploy; do
+  "$AWS" iam get-role --role-name $P-$role >/dev/null 2>&1 ||
+    "$AWS" iam create-role --role-name $P-$role --assume-role-policy-document "$(trust_gh)" --tags Key=project,Value=$P >/dev/null
+  "$AWS" iam update-assume-role-policy --role-name $P-$role --policy-document "$(trust_gh)"
+done
+"$AWS" iam put-role-policy --role-name $P-ci --policy-name push-ecr --policy-document "$(
+  cat <<EOF
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
+ {"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:InitiateLayerUpload","ecr:UploadLayerPart","ecr:CompleteLayerUpload","ecr:PutImage","ecr:BatchGetImage","ecr:GetDownloadUrlForLayer","ecr:DescribeImages"],
+  "Resource":["arn:aws:ecr:$AWS_REGION:$ACCOUNT_ID:repository/$P-api","arn:aws:ecr:$AWS_REGION:$ACCOUNT_ID:repository/$P-web"]}
+]}
+EOF
+)"
+"$AWS" iam put-role-policy --role-name $P-deploy --policy-name canary-deploy --policy-document "$(
+  cat <<EOF
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":["ec2:CreateLaunchTemplateVersion","ec2:DescribeLaunchTemplates","ec2:DescribeLaunchTemplateVersions","ec2:DescribeInstances","ec2:RunInstances","ec2:CreateTags","ec2:DescribeImages","ec2:DescribeSubnets","ec2:DescribeSecurityGroups"],"Resource":"*"},
+ {"Effect":"Allow","Action":["ecr:DescribeImages"],"Resource":["arn:aws:ecr:$AWS_REGION:$ACCOUNT_ID:repository/$P-api","arn:aws:ecr:$AWS_REGION:$ACCOUNT_ID:repository/$P-web"]},
+ {"Effect":"Allow","Action":"ssm:GetParameter","Resource":"arn:aws:ssm:$AWS_REGION::parameter/aws/service/ami-amazon-linux-latest/*"},
+ {"Effect":"Allow","Action":["autoscaling:StartInstanceRefresh","autoscaling:CancelInstanceRefresh","autoscaling:RollbackInstanceRefresh","autoscaling:DescribeInstanceRefreshes","autoscaling:DescribeAutoScalingGroups","autoscaling:UpdateAutoScalingGroup"],"Resource":"*"},
+ {"Effect":"Allow","Action":["ssm:SendCommand"],"Resource":["arn:aws:ssm:$AWS_REGION::document/AWS-RunShellScript","arn:aws:ec2:$AWS_REGION:$ACCOUNT_ID:instance/*"],
+  "Condition":{"StringEquals":{"ssm:resourceTag/project":"$P"}}},
+ {"Effect":"Allow","Action":["ssm:SendCommand"],"Resource":"arn:aws:ssm:$AWS_REGION::document/AWS-RunShellScript"},
+ {"Effect":"Allow","Action":["ssm:GetCommandInvocation","ssm:ListCommandInvocations"],"Resource":"*"},
+ {"Effect":"Allow","Action":["elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetHealth","elasticloadbalancing:DescribeTargetGroups","cloudwatch:DescribeAlarms"],"Resource":"*"},
+ {"Effect":"Allow","Action":"iam:PassRole","Resource":"arn:aws:iam::$ACCOUNT_ID:role/$P-ec2"}
+]}
+EOF
+)"
+save CI_ROLE_ARN "arn:aws:iam::$ACCOUNT_ID:role/$P-ci"
+save DEPLOY_ROLE_ARN "arn:aws:iam::$ACCOUNT_ID:role/$P-deploy"
+
 log "Done. Outputs in $OUT"
 cat "$OUT"
