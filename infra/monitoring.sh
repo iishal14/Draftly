@@ -52,4 +52,55 @@ log "alarm: $PROJECT-UnhealthyTargets (any unhealthy target for 2 minutes)"
 EOF
   )"
 
-log "alarms created"
+log "dashboard: $PROJECT-prod"
+alarm_arn() { echo "arn:aws:cloudwatch:$AWS_REGION:$ACCOUNT_ID:alarm:$PROJECT-$1"; }
+"$AWS" cloudwatch put-dashboard --dashboard-name "$PROJECT-prod" --dashboard-body "$(
+  cat <<EOF
+{"start":"-PT3H","widgets":[
+ {"type":"text","x":0,"y":0,"width":24,"height":2,"properties":{"markdown":"# Draftly production\nALB → web (nginx :8080) + api (Node :3000) on an Auto Scaling group across two AZs → RDS PostgreSQL. Release alarms drive canary auto-rollback."}},
+ {"type":"alarm","x":0,"y":2,"width":24,"height":3,"properties":{"title":"Alarms","alarms":["$(alarm_arn HighErrorRate)","$(alarm_arn HighLatencyP95)","$(alarm_arn UnhealthyTargets)"]}},
+ {"type":"metric","x":0,"y":5,"width":8,"height":6,"properties":{"title":"Requests per minute","region":"$AWS_REGION","stat":"Sum","period":60,"view":"timeSeries",
+   "metrics":[["AWS/ApplicationELB","RequestCount","LoadBalancer","$ALB_DIM",{"label":"requests"}]]}},
+ {"type":"metric","x":8,"y":5,"width":8,"height":6,"properties":{"title":"5xx rate (%)","region":"$AWS_REGION","period":60,"view":"timeSeries",
+   "annotations":{"horizontal":[{"label":"alarm 2%","value":2}]},
+   "metrics":[["AWS/ApplicationELB","HTTPCode_Target_5XX_Count","LoadBalancer","$ALB_DIM",{"id":"e","stat":"Sum","visible":false}],
+              ["AWS/ApplicationELB","RequestCount","LoadBalancer","$ALB_DIM",{"id":"r","stat":"Sum","visible":false}],
+              [{"expression":"IF(FILL(r,0)>0,100*FILL(e,0)/r,0)","label":"5xx %","id":"rate"}]]}},
+ {"type":"metric","x":16,"y":5,"width":8,"height":6,"properties":{"title":"p95 latency (s)","region":"$AWS_REGION","period":60,"view":"timeSeries",
+   "annotations":{"horizontal":[{"label":"alarm 400 ms","value":0.4}]},
+   "metrics":[["AWS/ApplicationELB","TargetResponseTime","LoadBalancer","$ALB_DIM",{"stat":"p95","label":"p95"}]]}},
+ {"type":"metric","x":0,"y":11,"width":8,"height":6,"properties":{"title":"CPU per instance (%)","region":"$AWS_REGION","period":60,"view":"timeSeries","stat":"Average",
+   "annotations":{"horizontal":[{"label":"scale-out target 50%","value":50}]},
+   "metrics":[[{"expression":"SEARCH('{AWS/EC2,InstanceId} MetricName=\"CPUUtilization\" project', 'Average', 60)","id":"cpu","label":""}],
+              ["AWS/EC2","CPUUtilization","AutoScalingGroupName","$ASG_NAME",{"label":"ASG average"}]]}},
+ {"type":"metric","x":8,"y":11,"width":8,"height":6,"properties":{"title":"Memory per instance (%)","region":"$AWS_REGION","period":60,"view":"timeSeries",
+   "metrics":[[{"expression":"SEARCH('{Draftly,AutoScalingGroupName,InstanceId} MetricName=\"mem_used_percent\"', 'Average', 60)","id":"mem","label":""}]]}},
+ {"type":"metric","x":16,"y":11,"width":8,"height":6,"properties":{"title":"Instances in the Auto Scaling group","region":"$AWS_REGION","period":60,"view":"timeSeries","stat":"Average",
+   "metrics":[["AWS/AutoScaling","GroupInServiceInstances","AutoScalingGroupName","$ASG_NAME",{"label":"in service"}],
+              ["AWS/AutoScaling","GroupDesiredCapacity","AutoScalingGroupName","$ASG_NAME",{"label":"desired"}]]}},
+ {"type":"metric","x":0,"y":17,"width":12,"height":6,"properties":{"title":"Healthy / unhealthy targets","region":"$AWS_REGION","period":60,"view":"timeSeries","stat":"Maximum",
+   "metrics":[["AWS/ApplicationELB","HealthyHostCount","TargetGroup","$WEB_TG_DIM","LoadBalancer","$ALB_DIM",{"label":"web healthy"}],
+              ["AWS/ApplicationELB","HealthyHostCount","TargetGroup","$API_TG_DIM","LoadBalancer","$ALB_DIM",{"label":"api healthy"}],
+              ["AWS/ApplicationELB","UnHealthyHostCount","TargetGroup","$WEB_TG_DIM","LoadBalancer","$ALB_DIM",{"label":"web unhealthy"}],
+              ["AWS/ApplicationELB","UnHealthyHostCount","TargetGroup","$API_TG_DIM","LoadBalancer","$ALB_DIM",{"label":"api unhealthy"}]]}},
+ {"type":"metric","x":12,"y":17,"width":12,"height":6,"properties":{"title":"RDS CPU and connections","region":"$AWS_REGION","period":60,"view":"timeSeries","stat":"Average",
+   "metrics":[["AWS/RDS","CPUUtilization","DBInstanceIdentifier","$PROJECT-db",{"label":"CPU %"}],
+              ["AWS/RDS","DatabaseConnections","DBInstanceIdentifier","$PROJECT-db",{"label":"connections","yAxis":"right"}]]}},
+ {"type":"log","x":0,"y":23,"width":24,"height":6,"properties":{"title":"API errors by route (last 3h)","region":"$AWS_REGION","view":"table",
+   "query":"SOURCE '/$PROJECT/api' | fields @timestamp, route, res.statusCode as status | filter status >= 500 | stats count(*) as errors by route, status | sort errors desc"}}
+]}
+EOF
+)" >/dev/null
+
+if [[ -n "${BUDGET_EMAIL:-}" ]]; then
+  log "budget: \$30/month with an email at 80% actual and 100% forecast"
+  if ! "$AWS" budgets describe-budget --account-id "$ACCOUNT_ID" --budget-name "$PROJECT-monthly" >/dev/null 2>&1; then
+    "$AWS" budgets create-budget --account-id "$ACCOUNT_ID" \
+      --budget '{"BudgetName":"'"$PROJECT"'-monthly","BudgetLimit":{"Amount":"30","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST"}' \
+      --notifications-with-subscribers '[
+        {"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80,"ThresholdType":"PERCENTAGE"},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"'"$BUDGET_EMAIL"'"}]},
+        {"Notification":{"NotificationType":"FORECASTED","ComparisonOperator":"GREATER_THAN","Threshold":100,"ThresholdType":"PERCENTAGE"},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"'"$BUDGET_EMAIL"'"}]}]'
+  fi
+fi
+
+log "done: https://$AWS_REGION.console.aws.amazon.com/cloudwatch/home?region=$AWS_REGION#dashboards/dashboard/$PROJECT-prod"
