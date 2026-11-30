@@ -1,0 +1,47 @@
+# Whole Draftly stack locally:  docker compose up --build  ->  http://localhost:8080
+name: draftly
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: draftly
+      POSTGRES_PASSWORD: draftly-local-only
+      POSTGRES_DB: draftly
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U draftly"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    build: ./api
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://draftly:draftly-local-only@db:5432/draftly
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql://draftly:draftly-local-only@db:5432/draftly
+      JWT_SECRET: local-development-secret-change-me
+      APP_VERSION: local
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build: ./web
+    ports:
+      - "8080:8080"
+    depends_on:
+      - api
+
+volumes:
+  db-data:
