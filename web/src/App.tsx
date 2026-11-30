@@ -1,7 +1,10 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import { Avatar } from './components/common';
 import Home from './pages/Home';
+import AuthPage from './pages/Auth';
+import Settings from './pages/Settings';
 
 function Header() {
   const { user } = useAuth();
@@ -35,6 +38,12 @@ function Header() {
   );
 }
 
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { user, ready } = useAuth();
+  if (!ready) return null;
+  return user ? children : <Navigate to="/login" replace />;
+}
+
 export default function App() {
   const { ready } = useAuth();
   return (
@@ -43,6 +52,16 @@ export default function App() {
       {ready && (
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/login" element={<AuthPage mode="login" />} />
+          <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route
+            path="/settings"
+            element={
+              <RequireAuth>
+                <Settings />
+              </RequireAuth>
+            }
+          />
           <Route
             path="*"
             element={
