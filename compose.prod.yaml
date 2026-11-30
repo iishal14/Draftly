@@ -1,0 +1,39 @@
+# Used on each EC2 instance by infra/user-data.sh. Images come from ECR, the
+# database is RDS, secrets are injected from Secrets Manager via /opt/draftly/.env.
+name: draftly
+
+x-logging: &logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION}
+    awslogs-create-group: "false"
+
+services:
+  api:
+    image: ${API_IMAGE}
+    restart: always
+    env_file: /opt/draftly/.env
+    environment:
+      APP_VERSION: ${APP_VERSION}
+    ports:
+      - "3000:3000"
+    logging:
+      <<: *logging
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: /draftly/api
+        awslogs-stream: ${INSTANCE_ID}
+
+  web:
+    image: ${WEB_IMAGE}
+    restart: always
+    ports:
+      - "8080:8080"
+    depends_on:
+      - api
+    logging:
+      <<: *logging
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: /draftly/web
+        awslogs-stream: ${INSTANCE_ID}
