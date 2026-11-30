@@ -5,6 +5,7 @@ import { pinoHttp } from 'pino-http';
 import { config } from './lib/config';
 import { errorHandler, notFound } from './lib/errors';
 import { healthRouter } from './routes/health';
+import { usersRouter } from './routes/users';
 
 export const logger = pino({ level: config.logLevel, base: { service: 'api', version: config.version } });
 
@@ -27,7 +28,7 @@ export function createApp() {
   );
 
   const api = express.Router();
-  api.use(healthRouter);
+  api.use(healthRouter, usersRouter);
   app.use('/api', api);
 
   app.use((_req, _res, next) => next(notFound('route')));
