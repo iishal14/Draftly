@@ -1,0 +1,862 @@
+{
+  "info": {
+    "name": "Draftly API smoke test",
+    "description": "Walks every RealWorld endpoint against a live Draftly deployment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('USERNAME')) {",
+          "  const id = Date.now().toString(36) + Math.floor(Math.random() * 1e4);",
+          "  pm.collectionVariables.set('USERNAME', 'smoke' + id);",
+          "  pm.collectionVariables.set('EMAIL', 'smoke' + id + '@example.com');",
+          "  pm.collectionVariables.set('PASSWORD', 'smoke-' + id + '-pass');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "APIURL",
+      "value": "http://localhost:8080/api"
+    },
+    {
+      "key": "USERNAME",
+      "value": ""
+    },
+    {
+      "key": "EMAIL",
+      "value": ""
+    },
+    {
+      "key": "PASSWORD",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "slug",
+      "value": ""
+    },
+    {
+      "key": "commentId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.status === ok', () => pm.expect(r.status === 'ok').to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/health"
+      }
+    },
+    {
+      "name": "Ready (database reachable)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.database === up', () => pm.expect(r.database === 'up').to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/ready"
+      }
+    },
+    {
+      "name": "Register",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "const r = pm.response.json();",
+              "pm.test('r.user.token', () => pm.expect(r.user.token).to.be.ok);",
+              "pm.test('r.user.email === pm.variables.get(EMAIL)', () => pm.expect(r.user.email === pm.variables.get('EMAIL')).to.be.ok);",
+              "pm.collectionVariables.set('token', r.user.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user\": {\n    \"username\": \"{{USERNAME}}\",\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{PASSWORD}}\"\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "Register duplicate is rejected",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 409', () => pm.response.to.have.status(409));",
+              "const r = pm.response.json();",
+              "pm.test('r.errors.email || r.errors.username', () => pm.expect(r.errors.email || r.errors.username).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user\": {\n    \"username\": \"{{USERNAME}}\",\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{PASSWORD}}\"\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "Login",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.user.token', () => pm.expect(r.user.token).to.be.ok);",
+              "pm.collectionVariables.set('token', r.user.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/users/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user\": {\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"{{PASSWORD}}\"\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "Login with wrong password",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));",
+              "const r = pm.response.json();",
+              "pm.test('r.errors[email or password]', () => pm.expect(r.errors['email or password']).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/users/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user\": {\n    \"email\": \"{{EMAIL}}\",\n    \"password\": \"definitely-wrong\"\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "Current user",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.user.username === pm.variables.get(USERNAME)', () => pm.expect(r.user.username === pm.variables.get('USERNAME')).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/user"
+      }
+    },
+    {
+      "name": "Current user without token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/user"
+      }
+    },
+    {
+      "name": "Update user",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.user.bio === Smoke test bio', () => pm.expect(r.user.bio === 'Smoke test bio').to.be.ok);",
+              "pm.collectionVariables.set('token', r.user.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/user",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user\": {\n    \"bio\": \"Smoke test bio\"\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "Create article",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "const r = pm.response.json();",
+              "pm.test('r.article.slug', () => pm.expect(r.article.slug).to.be.ok);",
+              "pm.test('r.article.tagList.includes(smoke)', () => pm.expect(r.article.tagList.includes('smoke')).to.be.ok);",
+              "pm.collectionVariables.set('slug', r.article.slug);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/articles",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"article\": {\n    \"title\": \"Smoke test {{$timestamp}}\",\n    \"description\": \"Created by Newman\",\n    \"body\": \"# Hello\\n\\nFrom the pipeline.\",\n    \"tagList\": [\n      \"smoke\",\n      \"draftly\"\n    ]\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "Get article",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.article.body.includes(Hello)', () => pm.expect(r.article.body.includes('Hello')).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}"
+      }
+    },
+    {
+      "name": "List articles",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Array.isArray(r.articles)', () => pm.expect(Array.isArray(r.articles)).to.be.ok);",
+              "pm.test('typeof r.articlesCount === number', () => pm.expect(typeof r.articlesCount === 'number').to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/articles?limit=5"
+      }
+    },
+    {
+      "name": "Filter by tag",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.articles.every(a => a.tagList.includes(smoke))', () => pm.expect(r.articles.every(a => a.tagList.includes('smoke'))).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/articles?tag=smoke"
+      }
+    },
+    {
+      "name": "Filter by author",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.articlesCount >= 1', () => pm.expect(r.articlesCount >= 1).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/articles?author={{USERNAME}}"
+      }
+    },
+    {
+      "name": "Update article",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.article.body === Updated body', () => pm.expect(r.article.body === 'Updated body').to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"article\": {\n    \"body\": \"Updated body\"\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "Favourite article",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.article.favorited', () => pm.expect(r.article.favorited).to.be.ok);",
+              "pm.test('r.article.favoritesCount === 1', () => pm.expect(r.article.favoritesCount === 1).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}/favorite"
+      }
+    },
+    {
+      "name": "Filter by favourited",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.articlesCount >= 1', () => pm.expect(r.articlesCount >= 1).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/articles?favorited={{USERNAME}}"
+      }
+    },
+    {
+      "name": "Unfavourite article",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('!r.article.favorited', () => pm.expect(!r.article.favorited).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}/favorite"
+      }
+    },
+    {
+      "name": "Add comment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "const r = pm.response.json();",
+              "pm.test('r.comment.id', () => pm.expect(r.comment.id).to.be.ok);",
+              "pm.collectionVariables.set('commentId', r.comment.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}/comments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"comment\": {\n    \"body\": \"Smoke test comment\"\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "List comments",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.comments.length >= 1', () => pm.expect(r.comments.length >= 1).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}/comments"
+      }
+    },
+    {
+      "name": "Delete comment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}/comments/{{commentId}}"
+      }
+    },
+    {
+      "name": "Profile",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('r.profile.username === pm.variables.get(USERNAME)', () => pm.expect(r.profile.username === pm.variables.get('USERNAME')).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/profiles/{{USERNAME}}"
+      }
+    },
+    {
+      "name": "Follow (self is a no-op)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/profiles/{{USERNAME}}/follow"
+      }
+    },
+    {
+      "name": "Unfollow",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('!r.profile.following', () => pm.expect(!r.profile.following).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/profiles/{{USERNAME}}/follow"
+      }
+    },
+    {
+      "name": "Feed",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Array.isArray(r.articles)', () => pm.expect(Array.isArray(r.articles)).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/articles/feed"
+      }
+    },
+    {
+      "name": "Tags",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Array.isArray(r.tags)', () => pm.expect(Array.isArray(r.tags)).to.be.ok);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/tags"
+      }
+    },
+    {
+      "name": "Delete article",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Token {{token}}"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}"
+      }
+    },
+    {
+      "name": "Deleted article is gone",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{APIURL}}/articles/{{slug}}"
+      }
+    }
+  ]
+}
