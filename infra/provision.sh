@@ -210,5 +210,41 @@ EOF
 save CI_ROLE_ARN "arn:aws:iam::$ACCOUNT_ID:role/$P-ci"
 save DEPLOY_ROLE_ARN "arn:aws:iam::$ACCOUNT_ID:role/$P-deploy"
 
+# ---------------------------------------------------------------- load balancer
+log "ALB, target groups, path routing"
+if [[ -z "${ALB_ARN:-}" ]]; then
+  save ALB_ARN "$(q elbv2 create-load-balancer --name $P-alb --type application --scheme internet-facing \
+    --subnets "$PUBLIC_A" "$PUBLIC_B" --security-groups "$ALB_SG" --tags Key=project,Value=$P \
+    --query 'LoadBalancers[0].LoadBalancerArn')"
+fi
+save ALB_DNS "$(q elbv2 describe-load-balancers --load-balancer-arns "$ALB_ARN" --query 'LoadBalancers[0].DNSName')"
+tg() { # name port path var
+  local var="$4"
+  if [[ -z "${!var:-}" ]]; then
+    save "$var" "$(q elbv2 create-target-group --name "$P-$1" --protocol HTTP --port "$2" --vpc-id "$VPC_ID" \
+      --health-check-path "$3" --health-check-interval-seconds 10 --healthy-threshold-count 2 \
+      --unhealthy-threshold-count 3 --matcher HttpCode=200 --tags Key=project,Value=$P \
+      --query 'TargetGroups[0].TargetGroupArn')"
+    "$AWS" elbv2 modify-target-group-attributes --target-group-arn "${!var}" \
+      --attributes Key=deregistration_delay.timeout_seconds,Value=30 >/dev/null
+  fi
+}
+tg web-tg 8080 /healthz WEB_TG
+tg api-tg 3000 /api/health API_TG
+if [[ -z "${LISTENER_ARN:-}" ]]; then
+  save LISTENER_ARN "$(q elbv2 create-listener --load-balancer-arn "$ALB_ARN" --protocol HTTP --port 80 \
+    --default-actions Type=forward,TargetGroupArn="$WEB_TG" --query 'Listeners[0].ListenerArn')"
+  "$AWS" elbv2 create-rule --listener-arn "$LISTENER_ARN" --priority 10 \
+    --conditions Field=path-pattern,Values='/api/*' --actions Type=forward,TargetGroupArn="$API_TG" >/dev/null
+fi
+
+# ---------------------------------------------------------------- alerts
+log "SNS topic for alarms"
+save TOPIC_ARN "$(q sns create-topic --name $P-alerts --tags Key=project,Value=$P --query TopicArn)"
+if [[ -n "$ALERT_EMAIL" ]]; then
+  existing="$(q sns list-subscriptions-by-topic --topic-arn "$TOPIC_ARN" --query "Subscriptions[?Endpoint=='$ALERT_EMAIL'].SubscriptionArn")"
+  [[ -n "$existing" ]] || "$AWS" sns subscribe --topic-arn "$TOPIC_ARN" --protocol email --notification-endpoint "$ALERT_EMAIL" >/dev/null
+fi
+
 log "Done. Outputs in $OUT"
 cat "$OUT"
