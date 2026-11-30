@@ -4,6 +4,9 @@ import { useAuth } from './lib/auth';
 import { Avatar } from './components/common';
 import Home from './pages/Home';
 import AuthPage from './pages/Auth';
+import ArticlePage from './pages/ArticlePage';
+import Editor from './pages/Editor';
+import ProfilePage from './pages/ProfilePage';
 import Settings from './pages/Settings';
 
 function Header() {
@@ -54,6 +57,23 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route path="/article/:slug" element={<ArticlePage />} />
+          <Route
+            path="/editor"
+            element={
+              <RequireAuth>
+                <Editor />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/editor/:slug"
+            element={
+              <RequireAuth>
+                <Editor />
+              </RequireAuth>
+            }
+          />
           <Route
             path="/settings"
             element={
@@ -62,6 +82,8 @@ export default function App() {
               </RequireAuth>
             }
           />
+          <Route path="/profile/:username" element={<ProfilePage />} />
+          <Route path="/profile/:username/favorites" element={<ProfilePage favorites />} />
           <Route
             path="*"
             element={
