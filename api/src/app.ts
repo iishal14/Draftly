@@ -6,6 +6,9 @@ import { config } from './lib/config';
 import { errorHandler, notFound } from './lib/errors';
 import { healthRouter } from './routes/health';
 import { usersRouter } from './routes/users';
+import { profilesRouter } from './routes/profiles';
+import { articlesRouter } from './routes/articles';
+import { tagsRouter } from './routes/tags';
 
 export const logger = pino({ level: config.logLevel, base: { service: 'api', version: config.version } });
 
@@ -28,7 +31,7 @@ export function createApp() {
   );
 
   const api = express.Router();
-  api.use(healthRouter, usersRouter);
+  api.use(healthRouter, usersRouter, profilesRouter, articlesRouter, tagsRouter);
   app.use('/api', api);
 
   app.use((_req, _res, next) => next(notFound('route')));
