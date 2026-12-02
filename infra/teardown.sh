@@ -29,6 +29,7 @@ sleep 30
 for tg in "${WEB_TG:-}" "${API_TG:-}"; do [[ -n "$tg" ]] && try "$AWS" elbv2 delete-target-group --target-group-arn "$tg"; done
 
 log "RDS (no final snapshot) and its subnet group"
+try "$AWS" rds modify-db-instance --db-instance-identifier "$PROJECT-db" --no-deletion-protection --apply-immediately
 try "$AWS" rds delete-db-instance --db-instance-identifier "$PROJECT-db" --skip-final-snapshot --delete-automated-backups
 try "$AWS" rds wait db-instance-deleted --db-instance-identifier "$PROJECT-db"
 try "$AWS" rds delete-db-subnet-group --db-subnet-group-name "$PROJECT-db-subnets"

@@ -135,10 +135,18 @@ if ! "$AWS" rds describe-db-instances --db-instance-identifier $P-db >/dev/null 
     --db-instance-class db.t4g.micro --allocated-storage 20 --storage-type gp3 \
     --master-username draftly --master-user-password "$(q secretsmanager get-secret-value --secret-id $P/db-password --query SecretString)" \
     --db-name draftly --db-subnet-group-name $P-db-subnets --vpc-security-group-ids "$DB_SG" \
-    --no-publicly-accessible --backup-retention-period 1 --storage-encrypted --no-multi-az \
+    --no-publicly-accessible --storage-encrypted --no-multi-az \
     --tags Key=project,Value=$P >/dev/null
   echo "RDS creation started (takes ~10 minutes)"
 fi
+# Recovery and safety settings, applied on every run so an existing instance converges:
+# point-in-time recovery, no accidental deletion (teardown.sh lifts it), snapshots keep
+# the project tag, and backup/maintenance at night in Pakistan (UTC+5). Free-plan
+# accounts are capped at 1 day of backups; on a paid plan set BACKUP_RETENTION_DAYS=7.
+"$AWS" rds wait db-instance-available --db-instance-identifier $P-db
+"$AWS" rds modify-db-instance --db-instance-identifier $P-db --apply-immediately \
+  --backup-retention-period "${BACKUP_RETENTION_DAYS:-1}" --deletion-protection --copy-tags-to-snapshot --auto-minor-version-upgrade \
+  --preferred-backup-window 20:00-20:30 --preferred-maintenance-window sun:21:00-sun:21:30 >/dev/null
 
 log "CloudWatch log groups"
 for g in api web; do

@@ -99,7 +99,7 @@ there is no CORS.
 | Scaling policy | Target tracking on average CPU = 50% |
 | Target groups | 10 s health checks, healthy after 2, unhealthy after 3, 30 s deregistration delay |
 | Self-healing | An instance that fails ALB health checks is replaced by the ASG; terminate one in the console and the site keeps serving from the other AZ |
-| Database | RDS single-AZ (cost), automated backups (1 day), storage encrypted |
+| Database | RDS single-AZ (cost), automated backups with point-in-time recovery (1 day, the free-plan limit; `BACKUP_RETENTION_DAYS=7` on a paid plan), deletion protection, storage encrypted |
 
 ## The pipeline
 
