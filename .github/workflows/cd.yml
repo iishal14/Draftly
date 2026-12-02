@@ -65,18 +65,34 @@ jobs:
           SEMVER: ${{ steps.tags.outputs.semver }}
         run: |
           mkdir -p sbom
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/cd.yml@refs/heads/main"
           for svc in api web; do
             docker load -i "images/draftly-$svc.tar"
             repo="$ECR_REGISTRY/draftly-$svc"
             for t in "$TAG" "$SEMVER"; do
-              docker tag "draftly-$svc:$SHA" "$repo:$t"
-              docker push -q "$repo:$t"
+              # Tags are immutable in ECR: a re-run must not try to push the same tag twice.
+              if aws ecr describe-images --repository-name "draftly-$svc" --image-ids imageTag="$t" >/dev/null 2>&1; then
+                echo "draftly-$svc:$t already in ECR"
+              else
+                docker tag "draftly-$svc:$SHA" "$repo:$t"
+                docker push -q "$repo:$t"
+              fi
             done
-            digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$repo:$TAG")
+            digest="$repo@$(aws ecr describe-images --repository-name "draftly-$svc" --image-ids imageTag="$TAG" \
+              --query 'imageDetails[0].imageDigest' --output text)"
             syft "$digest" -o spdx-json > "sbom/sbom-$svc.spdx.json"
-            cosign sign --yes "$digest"
-            cosign attest --yes --type spdxjson --predicate "sbom/sbom-$svc.spdx.json" "$digest"
-            echo "- \`$repo:$TAG\` / \`$SEMVER\` signed: \`${digest#*@}\`" >> "$GITHUB_STEP_SUMMARY"
+            # A commit that does not change an image (docs only) rebuilds the same digest,
+            # whose .sig/.att tags already exist and cannot be overwritten. Keep that
+            # signature when it verifies against this workflow; otherwise sign now.
+            if cosign verify "$digest" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+                 --certificate-identity "$identity" >/dev/null 2>&1; then
+              note="unchanged image, existing signature verified"
+            else
+              cosign sign --yes "$digest"
+              cosign attest --yes --type spdxjson --predicate "sbom/sbom-$svc.spdx.json" "$digest"
+              note="signed"
+            fi
+            echo "- \`$repo:$TAG\` / \`$SEMVER\` $note: \`${digest#*@}\`" >> "$GITHUB_STEP_SUMMARY"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
