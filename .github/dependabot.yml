@@ -4,17 +4,30 @@ updates:
     directory: /api
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    commit-message: { prefix: 'deps(api)' }
     groups:
       dev-dependencies: { dependency-type: development }
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    commit-message: { prefix: 'deps(web)' }
     groups:
       dev-dependencies: { dependency-type: development }
   - package-ecosystem: docker
     directories: [/api, /web]
     schedule: { interval: weekly }
+    commit-message: { prefix: 'deps(docker)' }
+    ignore:
+      # Stay on the Node 22 LTS line; a major runtime upgrade is a planned change,
+      # not a weekly bump (odd majors such as 23/25 never become LTS).
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+    groups:
+      base-images: { patterns: ['*'] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    commit-message: { prefix: 'deps(actions)' }
+    groups:
+      actions: { patterns: ['*'] }
