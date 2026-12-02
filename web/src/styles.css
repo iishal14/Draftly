@@ -391,6 +391,13 @@ textarea:focus {
   font-weight: 600;
   padding-left: 1.2rem;
 }
+.notice {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.9rem;
+  color: var(--ink);
+}
 
 /* article page */
 .article-page .markdown {

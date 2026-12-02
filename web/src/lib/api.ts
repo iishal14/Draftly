@@ -46,6 +46,9 @@ export class ApiError extends Error {
 
 const TOKEN_KEY = 'draftly.token';
 
+/** Fired on window when the API rejects the stored token (expired, or the secret rotated). */
+export const SESSION_EXPIRED_EVENT = 'draftly:session-expired';
+
 export const tokenStore = {
   get: () => localStorage.getItem(TOKEN_KEY),
   set: (token: string | null) => (token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY)),
@@ -60,6 +63,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const res = await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
+  // A 401 on a request that carried our token means the session is over: drop the
+  // token and tell the app, instead of leaving the user "signed in" with every action failing.
+  if (res.status === 401 && token) {
+    tokenStore.set(null);
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
   if (!res.ok) throw new ApiError(res.status, data.errors ?? { request: [res.statusText || 'failed'] });
   return data as T;
 }

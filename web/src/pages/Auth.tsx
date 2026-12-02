@@ -6,7 +6,7 @@ import { ErrorList } from '../components/common';
 
 export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const isRegister = mode === 'register';
-  const { signIn } = useAuth();
+  const { signIn, expired } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ username: '', email: '', password: '' });
   const [errors, setErrors] = useState<ApiErrors | null>(null);
@@ -37,6 +37,11 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       <p className="center">
         {isRegister ? <Link to="/login">Have an account?</Link> : <Link to="/register">Need an account?</Link>}
       </p>
+      {expired && !isRegister && !errors && (
+        <p className="notice" role="status">
+          Your session has expired. Please sign in again.
+        </p>
+      )}
       <ErrorList errors={errors} />
       <form onSubmit={submit}>
         {isRegister && (

@@ -90,3 +90,17 @@ describe('sign in', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('email or password is invalid');
   });
 });
+
+describe('expired session', () => {
+  it('signs out and asks to sign in again when the API rejects the stored token', async () => {
+    localStorage.setItem('draftly.token', 'stale-token');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ errors: { token: ['is missing or invalid'] } }), { status: 401 })),
+    );
+    renderAt('/settings');
+    expect(await screen.findByText('Your session has expired. Please sign in again.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(localStorage.getItem('draftly.token')).toBeNull();
+  });
+});
