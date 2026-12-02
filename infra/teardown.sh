@@ -35,7 +35,10 @@ try "$AWS" rds wait db-instance-deleted --db-instance-identifier "$PROJECT-db"
 try "$AWS" rds delete-db-subnet-group --db-subnet-group-name "$PROJECT-db-subnets"
 
 log "monitoring, secrets, ECR, logs, SNS, FIS"
-try "$AWS" cloudwatch delete-alarms --alarm-names "$PROJECT-HighErrorRate" "$PROJECT-HighLatencyP95" "$PROJECT-UnhealthyTargets"
+try "$AWS" cloudwatch delete-alarms --alarm-names "$PROJECT-HighErrorRate" "$PROJECT-HighLatencyP95" "$PROJECT-UnhealthyTargets" \
+  "$PROJECT-DbCpuHigh" "$PROJECT-DbStorageLow"
+try "$AWS" events remove-targets --rule "$PROJECT-release-events" --ids alerts
+try "$AWS" events delete-rule --name "$PROJECT-release-events"
 try "$AWS" cloudwatch delete-dashboards --dashboard-names "$PROJECT-prod"
 for s in db-password jwt-secret; do try "$AWS" secretsmanager delete-secret --secret-id "$PROJECT/$s" --force-delete-without-recovery; done
 for r in api web; do try "$AWS" ecr delete-repository --repository-name "$PROJECT-$r" --force; done

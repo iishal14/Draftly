@@ -168,6 +168,13 @@ All use `set -euo pipefail` and pass ShellCheck (checked in stage 1).
 | `draftly-HighErrorRate` | 5xx above 2% of requests for 2 of 3 minutes | canary auto rollback |
 | `draftly-HighLatencyP95` | p95 above 400 ms for 3 minutes | canary auto rollback |
 | `draftly-UnhealthyTargets` | any unhealthy target for 2 minutes | on-call email |
+| `draftly-DbCpuHigh` | RDS CPU above 80% for 10 minutes | on-call email |
+| `draftly-DbStorageLow` | under 2 GiB free on the RDS volume | on-call email |
+
+* **Release notifications:** the EventBridge rule `draftly-release-events` sends every
+  instance refresh event of `draftly-asg` (started, canary checkpoint reached, succeeded,
+  failed, cancelled, rolled back) to the same SNS topic, so an automatic rollback reaches the
+  team by email even when nobody is watching the Actions run.
 
 ## Security
 

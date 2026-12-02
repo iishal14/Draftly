@@ -52,13 +52,53 @@ log "alarm: $PROJECT-UnhealthyTargets (any unhealthy target for 2 minutes)"
 EOF
   )"
 
+log "alarm: $PROJECT-DbCpuHigh (RDS CPU above 80% for 10 minutes)"
+"$AWS" cloudwatch put-metric-alarm --alarm-name "$PROJECT-DbCpuHigh" \
+  --alarm-description "RDS CPU above 80% for 10 minutes: slow queries or the instance class is too small." \
+  --namespace AWS/RDS --metric-name CPUUtilization --dimensions "Name=DBInstanceIdentifier,Value=$PROJECT-db" \
+  --statistic Average --period 300 --evaluation-periods 2 --threshold 80 --comparison-operator GreaterThanThreshold \
+  --treat-missing-data missing --alarm-actions "$TOPIC_ARN" --ok-actions "$TOPIC_ARN"
+
+log "alarm: $PROJECT-DbStorageLow (under 2 GiB free on the 20 GiB volume)"
+"$AWS" cloudwatch put-metric-alarm --alarm-name "$PROJECT-DbStorageLow" \
+  --alarm-description "RDS free storage under 2 GiB. Postgres stops accepting writes when the disk fills." \
+  --namespace AWS/RDS --metric-name FreeStorageSpace --dimensions "Name=DBInstanceIdentifier,Value=$PROJECT-db" \
+  --statistic Minimum --period 300 --evaluation-periods 1 --threshold 2147483648 --comparison-operator LessThanThreshold \
+  --treat-missing-data breaching --alarm-actions "$TOPIC_ARN" --ok-actions "$TOPIC_ARN"
+
+# Release notifications: every instance refresh event of the ASG (started, canary
+# checkpoint reached, succeeded, failed, cancelled, rolled back) goes to the alerts
+# topic, so the team hears about an automatic rollback without watching Actions.
+RULE="$PROJECT-release-events"
+log "EventBridge: $RULE -> $PROJECT-alerts"
+RULE_ARN="$(awsq events put-rule --name "$RULE" --description "Draftly canary releases (instance refresh) to SNS" \
+  --event-pattern "{\"source\":[\"aws.autoscaling\"],\"detail-type\":[{\"prefix\":\"EC2 Auto Scaling Instance Refresh\"}],
+    \"detail\":{\"AutoScalingGroupName\":[\"$ASG_NAME\"]}}" --query RuleArn)"
+"$AWS" sns set-topic-attributes --topic-arn "$TOPIC_ARN" --attribute-name Policy --attribute-value "$(
+  cat <<EOF
+{"Version":"2012-10-17","Statement":[
+ {"Sid":"owner","Effect":"Allow","Principal":{"AWS":"*"},"Action":["SNS:Publish","SNS:Subscribe","SNS:GetTopicAttributes","SNS:SetTopicAttributes","SNS:ListSubscriptionsByTopic"],
+  "Resource":"$TOPIC_ARN","Condition":{"StringEquals":{"AWS:SourceOwner":"$ACCOUNT_ID"}}},
+ {"Sid":"release-events","Effect":"Allow","Principal":{"Service":"events.amazonaws.com"},"Action":"sns:Publish",
+  "Resource":"$TOPIC_ARN","Condition":{"ArnEquals":{"aws:SourceArn":"$RULE_ARN"}}}
+]}
+EOF
+)"
+"$AWS" events put-targets --rule "$RULE" --targets "$(
+  cat <<EOF
+[{"Id":"alerts","Arn":"$TOPIC_ARN","InputTransformer":{
+  "InputPathsMap":{"type":"$.detail-type","asg":"$.detail.AutoScalingGroupName","id":"$.detail.InstanceRefreshId","time":"$.time"},
+  "InputTemplate":"\"Draftly release: <type> (group <asg>, refresh <id>) at <time> UTC\""}}]
+EOF
+)" >/dev/null
+
 log "dashboard: $PROJECT-prod"
 alarm_arn() { echo "arn:aws:cloudwatch:$AWS_REGION:$ACCOUNT_ID:alarm:$PROJECT-$1"; }
 "$AWS" cloudwatch put-dashboard --dashboard-name "$PROJECT-prod" --dashboard-body "$(
   cat <<EOF
 {"start":"-PT3H","widgets":[
  {"type":"text","x":0,"y":0,"width":24,"height":2,"properties":{"markdown":"# Draftly production\nALB → web (nginx :8080) + api (Node :3000) on an Auto Scaling group across two AZs → RDS PostgreSQL. Release alarms drive canary auto-rollback."}},
- {"type":"alarm","x":0,"y":2,"width":24,"height":3,"properties":{"title":"Alarms","alarms":["$(alarm_arn HighErrorRate)","$(alarm_arn HighLatencyP95)","$(alarm_arn UnhealthyTargets)"]}},
+ {"type":"alarm","x":0,"y":2,"width":24,"height":3,"properties":{"title":"Alarms","alarms":["$(alarm_arn HighErrorRate)","$(alarm_arn HighLatencyP95)","$(alarm_arn UnhealthyTargets)","$(alarm_arn DbCpuHigh)","$(alarm_arn DbStorageLow)"]}},
  {"type":"metric","x":0,"y":5,"width":8,"height":6,"properties":{"title":"Requests per minute","region":"$AWS_REGION","stat":"Sum","period":60,"view":"timeSeries",
    "metrics":[["AWS/ApplicationELB","RequestCount","LoadBalancer","$ALB_DIM",{"label":"requests"}]]}},
  {"type":"metric","x":8,"y":5,"width":8,"height":6,"properties":{"title":"5xx rate (%)","region":"$AWS_REGION","period":60,"view":"timeSeries",
