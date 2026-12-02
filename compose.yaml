@@ -17,7 +17,7 @@ services:
 
   migrate:
     build: ./api
-    command: ["npx", "prisma", "migrate", "deploy"]
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
     environment:
       DATABASE_URL: postgresql://draftly:draftly-local-only@db:5432/draftly
     depends_on:

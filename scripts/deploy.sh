@@ -44,7 +44,7 @@ CMD_ID="$(awsq ssm send-command --instance-ids "$INSTANCE" --document-name AWS-R
   --comment "draftly migrate $TAG" --parameters "$(
     cat <<EOF
 {"commands":["set -e","aws ecr get-login-password --region $AWS_REGION | docker login -u AWS --password-stdin $REG",
-"docker run --rm --env-file /opt/draftly/.env $API_IMAGE npx prisma migrate deploy"]}
+"docker run --rm --env-file /opt/draftly/.env $API_IMAGE node_modules/.bin/prisma migrate deploy"]}
 EOF
   )" --query Command.CommandId)"
 "$AWS" ssm wait command-executed --command-id "$CMD_ID" --instance-id "$INSTANCE" ||

@@ -11,7 +11,13 @@ RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 # ---- runtime: only production deps, compiled JS and the schema ----
 FROM node:22.23-alpine AS runtime
-RUN apk add --no-cache openssl tini
+# Pull in OS security fixes released after the base image was built (Trivy gate).
+RUN apk upgrade --no-cache && apk add --no-cache openssl tini
+# The app never runs npm at runtime, so drop the package managers bundled with the
+# base image (their own dependencies carry CVEs). Migrations call Prisma directly.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
