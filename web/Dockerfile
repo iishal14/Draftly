@@ -1,5 +1,5 @@
 # ---- build: compile the React app with Vite ----
-FROM node:22.23-alpine AS build
+FROM node:26.13-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
