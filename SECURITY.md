@@ -49,3 +49,5 @@ Each CD run uploads `zap-baseline-report` as an artifact. Record notable results
 * nginx sends `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy` and `Permissions-Policy`; markdown is sanitised with DOMPurify before rendering.
 * Passwords hashed with bcrypt; JWTs signed with a 64-character secret from Secrets Manager.
+* Failed logins are limited per client IP and email (10 per 15 minutes, then `429` with `Retry-After`);
+  the API trusts exactly one proxy hop, so a client cannot forge its IP with `X-Forwarded-For`.

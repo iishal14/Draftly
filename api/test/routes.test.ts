@@ -64,6 +64,30 @@ describe('users', () => {
     expect(res.status).toBe(401);
     expect(res.body.errors['email or password']).toEqual(['is invalid']);
   });
+  it('locks out repeated failed logins with 429 and Retry-After', async () => {
+    const hash = await bcrypt.hash('password123', 4);
+    prismaMock.user.findUnique.mockResolvedValue(userRow({ email: 'mallory@example.com', passwordHash: hash }));
+    const attempt = (password: string) =>
+      request(app)
+        .post('/api/users/login')
+        .send({ user: { email: 'Mallory@Example.com', password } });
+    for (let i = 0; i < 10; i++) expect((await attempt('guess-' + i)).status).toBe(401);
+    const locked = await attempt('password123');
+    expect(locked.status).toBe(429);
+    expect(Number(locked.headers['retry-after'])).toBeGreaterThan(0);
+    expect(prismaMock.user.findUnique).toHaveBeenCalledTimes(10); // no DB or bcrypt work while locked
+  });
+  it('a successful login clears earlier failures', async () => {
+    const hash = await bcrypt.hash('password123', 4);
+    prismaMock.user.findUnique.mockResolvedValue(userRow({ email: 'trent@example.com', passwordHash: hash }));
+    const attempt = (password: string) =>
+      request(app)
+        .post('/api/users/login')
+        .send({ user: { email: 'trent@example.com', password } });
+    for (let i = 0; i < 9; i++) await attempt('nope');
+    expect((await attempt('password123')).status).toBe(200);
+    for (let i = 0; i < 9; i++) expect((await attempt('nope')).status).toBe(401);
+  });
   it('GET /api/user needs a token', async () => {
     expect((await request(app).get('/api/user')).status).toBe(401);
     prismaMock.user.findUnique.mockResolvedValue(userRow());

@@ -12,4 +12,7 @@ export const config = {
   jwtTtl: process.env.JWT_TTL ?? '7d',
   version: process.env.APP_VERSION ?? 'dev',
   logLevel: process.env.LOG_LEVEL ?? (isTest ? 'silent' : 'info'),
+  /** Failed logins allowed per client IP + email before a lockout, and the window length. */
+  loginMaxFailures: Number(process.env.LOGIN_MAX_FAILURES ?? 10),
+  loginWindowMs: Number(process.env.LOGIN_WINDOW_MINUTES ?? 15) * 60_000,
 };

@@ -5,6 +5,8 @@ import { prisma } from '../lib/db';
 import { currentToken, requireAuth, signToken } from '../lib/auth';
 import { HttpError, notFound } from '../lib/errors';
 import { toUser } from '../lib/serializers';
+import { config } from '../lib/config';
+import { FailureLimiter } from '../lib/rate-limit';
 
 export const usersRouter = Router();
 
@@ -51,12 +53,24 @@ usersRouter.post('/users', async (req, res) => {
   res.status(201).json({ user: toUser(created, signToken(created)) });
 });
 
+export const loginLimiter = new FailureLimiter(config.loginMaxFailures, config.loginWindowMs);
+
 usersRouter.post('/users/login', async (req, res) => {
   const { user } = loginSchema.parse(req.body);
-  const found = await prisma.user.findUnique({ where: { email: user.email.toLowerCase() } });
+  const email = user.email.toLowerCase();
+  const key = `${req.ip}|${email}`;
+  const waitMs = loginLimiter.retryAfterMs(key);
+  if (waitMs > 0) {
+    res.setHeader('Retry-After', String(Math.ceil(waitMs / 1000)));
+    throw new HttpError(429, { 'email or password': ['too many failed attempts, try again later'] });
+  }
+  const found = await prisma.user.findUnique({ where: { email } });
   if (!found || !(await bcrypt.compare(user.password, found.passwordHash))) {
+    loginLimiter.fail(key);
+    req.log?.warn({ event: 'login_failed' }, 'failed login');
     throw new HttpError(401, { 'email or password': ['is invalid'] });
   }
+  loginLimiter.reset(key);
   res.json({ user: toUser(found, signToken(found)) });
 });
 

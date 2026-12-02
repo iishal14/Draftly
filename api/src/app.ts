@@ -16,7 +16,10 @@ export const logger = pino({ level: config.logLevel, base: { service: 'api', ver
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', true);
+  // Exactly one proxy sits in front of the API (the ALB in AWS, nginx locally), so
+  // req.ip is the address that proxy saw. `true` would trust a client-sent
+  // X-Forwarded-For and let anyone pick their own IP for the login limiter.
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
   app.use(
     pinoHttp({

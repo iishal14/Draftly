@@ -2,6 +2,7 @@ import { slugify, uniqueSlug } from '../src/lib/slug';
 import { extractToken, signToken, verifyToken } from '../src/lib/auth';
 import { toArticle, toProfile } from '../src/lib/serializers';
 import { listFilter, paging } from '../src/routes/articles';
+import { FailureLimiter } from '../src/lib/rate-limit';
 import { articleRow } from './helpers';
 
 describe('slugify', () => {
@@ -53,5 +54,32 @@ describe('article query helpers', () => {
       author: { username: 'bob' },
       favorites: { some: { user: { username: 'amy' } } },
     });
+  });
+});
+
+describe('FailureLimiter', () => {
+  it('locks a key out after the maximum failures, until the window ends', () => {
+    const limiter = new FailureLimiter(3, 60_000);
+    for (let i = 0; i < 2; i++) limiter.fail('k', 1_000);
+    expect(limiter.retryAfterMs('k', 1_000)).toBe(0);
+    limiter.fail('k', 1_000);
+    expect(limiter.retryAfterMs('k', 1_000)).toBe(60_000);
+    expect(limiter.retryAfterMs('other', 1_000)).toBe(0);
+    expect(limiter.retryAfterMs('k', 61_000)).toBe(0);
+  });
+  it('clears a key on reset', () => {
+    const limiter = new FailureLimiter(1, 60_000);
+    limiter.fail('k');
+    expect(limiter.retryAfterMs('k')).toBeGreaterThan(0);
+    limiter.reset('k');
+    expect(limiter.retryAfterMs('k')).toBe(0);
+  });
+  it('keeps memory bounded by evicting the oldest keys', () => {
+    const limiter = new FailureLimiter(1, 60_000, 2);
+    limiter.fail('a', 0);
+    limiter.fail('b', 0);
+    limiter.fail('c', 0);
+    expect(limiter.retryAfterMs('a', 0)).toBe(0);
+    expect(limiter.retryAfterMs('c', 0)).toBeGreaterThan(0);
   });
 });
