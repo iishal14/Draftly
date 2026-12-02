@@ -1,5 +1,5 @@
 # ---- build: install everything, compile TypeScript, generate Prisma client ----
-FROM node:22.23-alpine AS build
+FROM node:26.13-alpine AS build
 WORKDIR /app
 RUN apk add --no-cache openssl
 COPY package.json package-lock.json ./
@@ -10,7 +10,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 # ---- runtime: only production deps, compiled JS and the schema ----
-FROM node:22.23-alpine AS runtime
+FROM node:26.13-alpine AS runtime
 # Pull in OS security fixes released after the base image was built (Trivy gate).
 RUN apk upgrade --no-cache && apk add --no-cache openssl tini
 # The app never runs npm at runtime, so drop the package managers bundled with the
