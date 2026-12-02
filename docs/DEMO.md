@@ -63,9 +63,8 @@ k6 run loadtest/rush.js
 ```
 
 CPU passes 50% and the ASG scales out; show the activity history and scale-in afterwards
-(or a screenshot if the cooldown is too slow for the viva). Note: the account's default
-EC2 quota in ap-south-1 is 5 vCPUs (two t3 instances); request an increase of "Running
-On-Demand Standard instances" to 16 vCPUs in Service Quotas before the demo.
+(or a screenshot if the cooldown is too slow for the viva). Note: the EC2 quota in ap-south-1 has been raised to 16 vCPUs, enough for the ASG
+maximum of 4 instances plus a canary replacement.
 
 ## 7. Trust (1 min)
 

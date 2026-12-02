@@ -135,6 +135,9 @@ on `main`; any failure blocks the merge. `cd.yml` runs only after CI passes on `
 4. New instances run `cosign verify` and refuse any image not signed by this repository's
    `cd.yml` on `main`.
 
+Every release that went through this path, with its digests, canary timeline and smoke
+result, is recorded in [docs/releases.md](docs/releases.md).
+
 ### Scripts
 
 All use `set -euo pipefail` and pass ShellCheck (checked in stage 1).
