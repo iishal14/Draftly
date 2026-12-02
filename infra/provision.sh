@@ -15,6 +15,9 @@ export MSYS_NO_PATHCONV=1 # stop Git Bash on Windows rewriting /draftly/... into
 AWS="${AWS_CLI:-aws}"
 P=draftly
 GITHUB_REPO="${GITHUB_REPO:-iishal14/Draftly}"
+# GitHub's immutable OIDC subject names owner and repo with their numeric IDs
+# (owner@ownerId/repo@repoId), so a renamed or re-created repo cannot reuse our roles.
+GITHUB_REPO_IMMUTABLE="${GITHUB_REPO_IMMUTABLE:-iishal14@207887694/Draftly@1476994261}"
 ALERT_EMAIL="${ALERT_EMAIL:-}"
 AZ_A="${AWS_REGION}a"
 AZ_B="${AWS_REGION}b"
@@ -169,18 +172,24 @@ OIDC_ARN="arn:aws:iam::$ACCOUNT_ID:oidc-provider/token.actions.githubusercontent
 "$AWS" iam get-open-id-connect-provider --open-id-connect-provider-arn "$OIDC_ARN" >/dev/null 2>&1 ||
   "$AWS" iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com \
     --client-id-list sts.amazonaws.com --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1 1c58a3a8518e8759bf075b76b750d4f2df264fcd >/dev/null
-trust_gh() { # only workflows running on main of our repo may assume these roles
+# trust_gh CONTEXT: only GitHub tokens for our repo in exactly this context (e.g.
+# ref:refs/heads/main) may assume the role. Both subject formats are accepted.
+trust_gh() {
   cat <<EOF
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"$OIDC_ARN"},
  "Action":"sts:AssumeRoleWithWebIdentity",
  "Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
-   "token.actions.githubusercontent.com:sub":"repo:$GITHUB_REPO:ref:refs/heads/main"}}}]}
+   "token.actions.githubusercontent.com:sub":["repo:$GITHUB_REPO_IMMUTABLE:$1","repo:$GITHUB_REPO:$1"]}}}]}
 EOF
 }
+# CI pushes images from workflows on main. Deploy jobs run in the "production"
+# environment, whose tokens carry the environment subject instead of the branch,
+# so environment protection rules (reviewers, branch filter) gate every deploy.
 for role in ci deploy; do
-  "$AWS" iam get-role --role-name $P-$role >/dev/null 2>&1 ||
-    "$AWS" iam create-role --role-name $P-$role --assume-role-policy-document "$(trust_gh)" --tags Key=project,Value=$P >/dev/null
-  "$AWS" iam update-assume-role-policy --role-name $P-$role --policy-document "$(trust_gh)"
+  if [[ $role == ci ]]; then sub="ref:refs/heads/main"; else sub="environment:production"; fi
+  "$AWS" iam get-role --role-name "$P-$role" >/dev/null 2>&1 ||
+    "$AWS" iam create-role --role-name "$P-$role" --assume-role-policy-document "$(trust_gh "$sub")" --tags Key=project,Value="$P" >/dev/null
+  "$AWS" iam update-assume-role-policy --role-name "$P-$role" --policy-document "$(trust_gh "$sub")"
 done
 "$AWS" iam put-role-policy --role-name $P-ci --policy-name push-ecr --policy-document "$(
   cat <<EOF

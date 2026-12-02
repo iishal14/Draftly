@@ -43,7 +43,8 @@ Each CD run uploads `zap-baseline-report` as an artifact. Record notable results
 * Instances in private subnets with no public IPs; only the ALB security group can reach them.
 * RDS accepts connections only from the app security group; storage encrypted; TLS (`sslmode=require`).
 * Containers run as non-root (`node` uid 1000, nginx uid 101); IMDSv2 required.
-* GitHub Actions uses OIDC with roles that trust only `main` of this repository; no AWS keys in GitHub.
+* GitHub Actions uses OIDC; no AWS keys in GitHub. `draftly-ci` trusts only `main` of this repository and
+  `draftly-deploy` only jobs in its `production` environment (matched on GitHub's immutable owner/repo IDs).
 * Every third-party action is pinned to a full commit SHA.
 * nginx sends `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy` and `Permissions-Policy`; markdown is sanitised with DOMPurify before rendering.
